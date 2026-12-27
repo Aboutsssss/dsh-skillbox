@@ -7,10 +7,20 @@ window.__ModuleLoader__.load({
 
     const NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
+    // DS Bot (Bot mode) hides the DSH panel list with its own !important
+    // stylesheet. While its team sidebar is mounted (.bt-side), keep only our
+    // "技能" entry and the More menu visible, so the entry stays in the left
+    // sidebar across mode switches; pinning/unpinning stays manual via More.
+    const MODELESS_CSS = `
+      body:has(.bt-side) nav[class*="_panelList"] { display: flex !important; flex-direction: column; }
+      body:has(.bt-side) nav[class*="_panelList"] > :not(:has(button[aria-label="技能"])):not(:has(button[aria-haspopup="menu"])) { display: none !important; }
+    `
+
     const CSS = `
       .sbx-page { height: 100%; overflow: auto; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }
       .sbx-inner { display: flex; flex-direction: column; gap: 14px; max-width: 880px; margin: 0 auto; padding: 28px 32px 56px; box-sizing: border-box; font-size: 13px; line-height: 1.55; }
       .sbx-head { display: flex; flex-direction: column; gap: 6px; }
+      .sbx-head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
       .sbx-title { display: flex; align-items: center; gap: 10px; margin: 0; }
       .sbx-title h1 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.3; }
       .sbx-title-icon { display: inline-flex; color: var(--dsw-alias-brand-primary); }
@@ -97,7 +107,7 @@ window.__ModuleLoader__.load({
         h('circle', { cx: 6.5, cy: 9.2, r: 1, fill: 'currentColor', stroke: 'none' }))
     }
 
-    function SkillboxPage() {
+    function SkillboxPage({ onClose }) {
       const [skills, setSkills] = useState([])
       const [root, setRoot] = useState('')
       const [loading, setLoading] = useState(true)
@@ -247,9 +257,13 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         h('div', { className: 'sbx-inner' },
           h('header', { className: 'sbx-head' },
-            h('div', { className: 'sbx-title' },
-              h('span', { className: 'sbx-title-icon' }, h(FishIcon, { size: 22 })),
-              h('h1', null, '技能')),
+            h('div', { className: 'sbx-head-row' },
+              h('div', { className: 'sbx-title' },
+                h('span', { className: 'sbx-title-icon' }, h(FishIcon, { size: 22 })),
+                h('h1', null, '技能')),
+              typeof onClose === 'function'
+                ? h('button', { type: 'button', className: 'sbx-btn sbx-small', title: '关闭技能页（左侧栏入口保留）', onClick: onClose }, '关闭')
+                : null),
             h('p', { className: 'sbx-lead' }, '管理本地 skill，保存在 ' + (root || '~/.dsh/skills') + '。新建或上传后 DSH 会自动发现，之后的新会话即可使用。')),
           h('div', { className: 'sbx-actions' },
             h('button', { type: 'button', className: 'sbx-btn sbx-primary', disabled: busy, onClick: () => { setCreating(!creating); setError(''); setNotice('') } }, creating ? '收起表单' : '新建技能'),
@@ -268,10 +282,25 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
+        ctx.effect(() => {
+          const style = document.createElement('style')
+          style.dataset.dshPlugin = 'dsh-skillbox'
+          style.textContent = MODELESS_CSS
+          document.head.appendChild(style)
+          return () => style.remove()
+        }, 'dsh-skillbox: keep sidebar entry in DS Bot mode')
+        const layout = typeof ctx.get === 'function' ? ctx.get('layout') : ctx.layout
+        function SkillboxMain() {
+          return h(SkillboxPage, {
+            onClose: () => {
+              try { (layout ?? ctx.layout)?.selectPanel?.(null) } catch (error) { /* layout may be gone */ }
+            },
+          })
+        }
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: 'skillbox',
-        }, SkillboxPage))
+        }, SkillboxMain))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
           id: 'skillbox',

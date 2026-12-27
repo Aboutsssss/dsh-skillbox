@@ -7,6 +7,8 @@ DSH 本地 skill 管理插件。安装后在主界面 **左侧栏**（插件 / �
 - 上传整个技能文件夹，或直接上传 `SKILL.md`；
 - 删除技能（移到 `~/.dsh/.skillbox-trash`，可手动恢复）。
 
+切到 DS Bot 模式时「技能」入口仍会留在左侧栏（边上是 DS Bot 的团队列表）；点它打开管理页，页内右上角「关闭」只收起页面，左侧栏入口保留。要隐藏入口可在 DSH 模式的「更多」菜单里取消固定，想恢复时再从「更多」菜单固定回来。
+
 ## 安装
 
 在 DSH 的 Plugins 页添加本地目录 `plugins/dsh-skillbox`（安装后在 Plugins 页批准启用），或让 Bot 用 `plugin_manager` 的 `install_bundle` 安装。
@@ -14,7 +16,7 @@ DSH 本地 skill 管理插件。安装后在主界面 **左侧栏**（插件 / �
 ## 结构
 
 - `index.js`：宿主半，提供 `/api/skillbox/*` HTTP API（`list` / `create` / `upload` / `delete`），走 DSH 登录校验，只写用户级 skills 目录。
-- `client.js`：客户端半，注册 `sidebar.panellist` 入口与 `main` 主面板（id `skillbox`）。
+- `client.js`：客户端半，注册 `sidebar.panellist` 入口与 `main` 主面板（id `skillbox`），并在 DS Bot 团队侧栏挂载时保留该入口。
 - `cordis.patch.yml`：bundle patch，插入一行 `skillbox`。
 - `locale/`、`icon.svg`、`docs/DETAIL.md`：插件管理器展示元数据。
 - `test/host.test.mjs`：宿主文件操作测试。
