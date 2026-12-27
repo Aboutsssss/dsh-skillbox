@@ -1,0 +1,4 @@
+node_modules/
+.skillbox-trash/
+.skillbox-tmp-*/
+*.log
