@@ -182,7 +182,13 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ files }),
           })
-          setNotice('已导入技能「' + data.skill.name + '」')
+          const imported = Array.isArray(data.skills) ? data.skills : (data.skill ? [data.skill] : [])
+          setNotice(imported.length === 1
+            ? '已导入技能「' + imported[0].name + '」'
+            : '已导入 ' + imported.length + ' 个技能：' + imported.map((item) => item.name).join('、'))
+          if (Array.isArray(data.errors) && data.errors.length > 0) {
+            setError(data.errors.length + ' 个文件没导入：' + data.errors.map((item) => item.error).join('；'))
+          }
           await reload()
         } catch (failure) {
           setError((failure && failure.message) || String(failure))
@@ -240,7 +246,7 @@ window.__ModuleLoader__.load({
       const list = loading
         ? h('div', { className: 'sbx-empty' }, '加载中…')
         : skills.length === 0
-          ? h('div', { className: 'sbx-empty' }, '还没有本地 skill。点「新建技能」或「上传 SKILL.md」开始吧。')
+          ? h('div', { className: 'sbx-empty' }, '还没有本地 skill。点「新建技能」或「上传 .md 文件」开始吧。')
           : skills.map((skill) => h('div', { key: skill.id, className: 'sbx-card' },
               h('div', { className: 'sbx-card-head' },
                 h('div', { className: 'sbx-card-title' },
@@ -268,7 +274,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'sbx-actions' },
             h('button', { type: 'button', className: 'sbx-btn sbx-primary', disabled: busy, onClick: () => { setCreating(!creating); setError(''); setNotice('') } }, creating ? '收起表单' : '新建技能'),
             h('button', { type: 'button', className: 'sbx-btn', disabled: busy, onClick: pickFolder }, '上传文件夹'),
-            h('button', { type: 'button', className: 'sbx-btn', disabled: busy, onClick: pickFiles }, '上传 SKILL.md'),
+            h('button', { type: 'button', className: 'sbx-btn', disabled: busy, onClick: pickFiles }, '上传 .md 文件'),
             h('button', { type: 'button', className: 'sbx-btn', disabled: loading || busy, onClick: reload }, '刷新'),
             h('input', { ref: folderRef, type: 'file', multiple: true, webkitdirectory: '', directory: '', hidden: true, onChange: onPicked }),
             h('input', { ref: fileRef, type: 'file', multiple: true, hidden: true, onChange: onPicked })),

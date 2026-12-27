@@ -1,6 +1,6 @@
 {
   "name": "dsh-skillbox",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Manage local DSH skills from the left sidebar: list, create, upload (folder or SKILL.md) and delete.",
   "type": "module",

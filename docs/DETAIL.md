@@ -8,8 +8,9 @@
 - **新建技能**：填写 kebab-case 名称、描述和指令正文，生成标准 frontmatter 的 `SKILL.md`。
 - **上传本地技能**：
   - 上传整个文件夹（需含 `SKILL.md`，可带 `references/`、`scripts/` 等资源）；
-  - 或直接选择单个 `SKILL.md` 文件。
-  - 技能名称取自 `SKILL.md` frontmatter 的 `name`；同名技能已存在时会拒绝并提示先删除。
+  - 或选择任意 `.md` 文件（可多选），每个 `.md` 都会变成独立技能；文件名不必是 `SKILL.md`。
+  - 技能名称优先取 frontmatter 的合法 kebab-case `name`；否则由文件名推导，推不出时生成 `skill-<8位哈希>`（DSH 只接受 kebab-case 名称）。缺 `description` 时取正文首行或文件名。
+  - 同名技能冲突时自动加 `-2`、`-3` 后缀；文件夹形式的同名冲突仍会提示先删除。
 - **删除技能**：把技能目录移到 `~/.dsh/.skillbox-trash/<name>-<时间戳>`，不直接永久删除，可手动恢复。
 
 ## 位置
@@ -22,5 +23,5 @@
 
 - 只管理用户级目录 `~/.dsh/skills` 下的本地技能，不管理项目级 `.dsh/skills` 或内置技能。
 - 上传限制：单文件 ≤ 2MB，一次总计 ≤ 6MB、≤ 300 个文件；不接受隐藏文件、绝对路径和 `..` 路径。
-- `SKILL.md` 的 frontmatter 必须含合法的 kebab-case `name` 与非空 `description`，否则会被拒绝。
+- 导入的 `.md` 若缺少 frontmatter 或 name 不合法，会自动重写 `SKILL.md` 的 frontmatter（正文保持不变），保证 DSH 能发现它。
 - 新建/上传后的技能由 DSH 的 skill 文件监听自动发现；如果当前会话目录缓存还没刷新，新开一个会话或等下一轮即可。

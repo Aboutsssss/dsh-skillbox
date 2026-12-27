@@ -2,7 +2,7 @@
  * dsh-skillbox — host half.
  *
  * Owns the user-level local skills directory (<DSH_HOME>/skills or ~/.dsh/skills)
- * behind a small authenticated HTTP API that the client page calls:
+ * behind a small authenticated HTTP API that the client page (client.js) calls:
  *   GET  /api/skillbox/list
  *   POST /api/skillbox/create  { name, description, content }
  *   POST /api/skillbox/upload  { files: [{ path, data: base64 }] }
@@ -11,6 +11,7 @@
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { createHash } from 'node:crypto'
 
 const ROUTE_PREFIX = '/api/skillbox'
 const MAX_BODY_BYTES = 12 * 1024 * 1024
@@ -191,6 +192,72 @@ export async function createSkill(input = {}) {
   return writeSkillTree(name, [{ relative: 'SKILL.md', data: Buffer.from(markdown, 'utf8') }])
 }
 
+function kebabFromText(value) {
+  return String(value)
+    .toLowerCase()
+    .replace(/\.(md|markdown)$/i, '')
+    .replace(/(?:^|[\s._-]+)skill$/i, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '')
+}
+
+function deriveSkillName(declared, fileSegments, rawText) {
+  const clean = typeof declared === 'string' ? declared.trim() : ''
+  if (clean !== '' && NAME_PATTERN.test(clean) && clean.length <= 48) return clean
+  const slug = kebabFromText(fileSegments[fileSegments.length - 1] ?? '')
+  if (slug !== '' && NAME_PATTERN.test(slug)) return slug
+  const hash = createHash('sha1').update(String(rawText)).digest('hex').slice(0, 8)
+  return `skill-${hash}`
+}
+
+function deriveDescription(declared, body, fallback) {
+  const clean = typeof declared === 'string' ? declared.trim() : ''
+  if (clean !== '') return clean.slice(0, 500)
+  const line = String(body).split(/\r?\n/).map((item) => item.trim()).find((item) => item !== '' && !/^#+\s*$/.test(item))
+  const text = (line ?? '').replace(/^#+\s*/, '').replace(/[*_`>]/g, '').trim()
+  if (text !== '') return text.slice(0, 200)
+  return `技能：${fallback}`.slice(0, 500)
+}
+
+function normalizeSkillMarkdown(rawText, name, description) {
+  const source = String(rawText ?? '').replace(/^\uFEFF/, '')
+  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source)
+  const extras = []
+  let body = source
+  if (match) {
+    body = source.slice(match[0].length)
+    const lines = match[1].split(/\r?\n/)
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (/^(name|description)\s*:/.test(line)) {
+        if (/^[^:]+:\s*[>|][+-]?$/.test(line)) {
+          while (index + 1 < lines.length && (/^[ \t]+/.test(lines[index + 1]) || lines[index + 1].trim() === '')) index += 1
+        }
+        continue
+      }
+      extras.push(line)
+    }
+  }
+  const head = ['---', `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(description)}`]
+  const extraText = extras.join('\n').trim()
+  if (extraText !== '') head.push(extraText)
+  head.push('---')
+  return `${head.join('\n')}\n\n${String(body).replace(/\r\n/g, '\n').trim()}\n`
+}
+
+async function uniqueSkillName(base) {
+  const root = await ensureRoot()
+  let candidate = base
+  let counter = 2
+  while (await pathExists(path.join(root, candidate))) {
+    const suffix = `-${counter++}`
+    candidate = base.slice(0, 48 - suffix.length).replace(/-+$/g, '') + suffix
+  }
+  return candidate
+}
+
 export async function importSkill(input = {}) {
   const rawFiles = Array.isArray(input.files) ? input.files : []
   if (rawFiles.length === 0) throw fail(400, '没有收到文件')
@@ -216,29 +283,61 @@ export async function importSkill(input = {}) {
       if (skillPath === null || parts.length < skillPath.split('/').length) skillPath = relative
     }
   }
-  if (skillPath === null) throw fail(400, '上传内容里没有找到 SKILL.md')
-
-  const skillDirParts = skillPath.split('/').slice(0, -1)
-  const { data } = parseFrontmatter(files.get(skillPath).toString('utf8'))
-  const folderName = skillDirParts.length > 0 ? skillDirParts[skillDirParts.length - 1] : String(input.name ?? '')
-  const declaredName = typeof data.name === 'string' && data.name.trim() !== '' ? data.name.trim() : ''
-  const name = validateSkillName(declaredName !== '' ? declaredName : folderName)
-  const description = typeof data.description === 'string' ? data.description.trim() : ''
-  if (description === '') throw fail(400, 'SKILL.md 的 frontmatter 缺少 description')
-
-  const prefix = skillDirParts.join('/')
-  const picked = []
-  for (const [relative, dataBuffer] of files) {
-    if (prefix === '') {
-      picked.push({ relative, data: dataBuffer })
-      continue
+  if (skillPath !== null) {
+    // Folder bundle with a SKILL.md: import the whole skill directory.
+    const skillDirParts = skillPath.split('/').slice(0, -1)
+    const raw = files.get(skillPath).toString('utf8')
+    const { data, body } = parseFrontmatter(raw)
+    const folderName = skillDirParts.length > 0 ? skillDirParts[skillDirParts.length - 1] : String(input.name ?? '')
+    const name = deriveSkillName(data.name, skillDirParts.length > 0 ? skillDirParts : ['SKILL.md'], raw)
+    if (name === '' || !NAME_PATTERN.test(name)) throw fail(400, '无法从文件夹名推导合法的技能名称')
+    const description = deriveDescription(data.description, body, folderName || 'SKILL.md')
+    const markdown = normalizeSkillMarkdown(raw, name, description)
+    const prefix = skillDirParts.join('/')
+    const picked = []
+    for (const [relative, dataBuffer] of files) {
+      if (prefix === '') {
+        picked.push({ relative, data: dataBuffer })
+        continue
+      }
+      if (relative.startsWith(prefix + '/')) {
+        picked.push({ relative: relative.slice(prefix.length + 1), data: dataBuffer })
+      }
     }
-    if (relative.startsWith(prefix + '/')) {
-      picked.push({ relative: relative.slice(prefix.length + 1), data: dataBuffer })
+    const index = picked.findIndex((file) => file.relative === 'SKILL.md')
+    if (index < 0) throw fail(500, '找不到 SKILL.md 的内容')
+    picked[index] = { relative: 'SKILL.md', data: Buffer.from(markdown, 'utf8') }
+    const skill = await writeSkillTree(name, picked)
+    return { skill, skills: [skill] }
+  }
+
+  // No SKILL.md: accept any .md file, each becomes its own skill. Missing or
+  // non-kebab names are derived from the file name (or a short content hash),
+  // and a missing description is taken from the first body line.
+  const markdownFiles = [...files.entries()].filter(([relative]) => /\.(md|markdown)$/i.test(relative))
+  if (markdownFiles.length === 0) {
+    throw fail(400, '上传内容里没有找到 SKILL.md 或其他 .md 文件')
+  }
+  const skills = []
+  const errors = []
+  for (const [relative, buffer] of markdownFiles) {
+    try {
+      const raw = buffer.toString('utf8')
+      const { data, body } = parseFrontmatter(raw)
+      const derived = deriveSkillName(data.name, relative.split('/'), raw)
+      const name = await uniqueSkillName(derived)
+      const description = deriveDescription(data.description, body, path.basename(relative))
+      const markdown = normalizeSkillMarkdown(raw, name, description)
+      const skill = await writeSkillTree(name, [{ relative: 'SKILL.md', data: Buffer.from(markdown, 'utf8') }])
+      skills.push(skill)
+    } catch (error) {
+      errors.push({ path: relative, error: error?.message ?? String(error) })
     }
   }
-  if (!picked.some((file) => file.relative === 'SKILL.md')) throw fail(500, '找不到 SKILL.md 的内容')
-  return writeSkillTree(name, picked)
+  if (skills.length === 0) {
+    throw fail(400, errors[0]?.error ? `${errors[0].path}：${errors[0].error}` : '没有导入任何技能')
+  }
+  return { skills, skill: skills[0], errors }
 }
 
 export async function readSkill(input = {}) {
@@ -308,7 +407,7 @@ export async function handleRequest(req, res) {
     if (method === 'POST') {
       const body = await readJsonBody(req)
       if (sub === 'create') return sendJson(res, 200, { skill: await createSkill(body) })
-      if (sub === 'upload') return sendJson(res, 200, { skill: await importSkill(body) })
+      if (sub === 'upload') return sendJson(res, 200, await importSkill(body))
       if (sub === 'delete') return sendJson(res, 200, await deleteSkill(body))
     }
     return sendJson(res, 404, { error: 'Not found' })

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { Readable } from 'node:stream'
 
 const tempHome = path.join(os.tmpdir(), `dsh-skillbox-test-${process.pid}-${Date.now()}`)
 process.env.DSH_HOME = tempHome
@@ -39,26 +40,44 @@ try {
       { path: 'folder-name/references/guide.md', data: b64('guide body') },
     ],
   })
-  assert.equal(uploaded.name, 'other-skill')
+  assert.equal(uploaded.skill.name, 'other-skill')
   assert.equal(await fsp.readFile(path.join(tempHome, 'skills', 'other-skill', 'references', 'guide.md'), 'utf8'), 'guide body')
 
   // flat SKILL.md upload
   const flat = await host.importSkill({
     files: [{ path: 'SKILL.md', data: b64('---\nname: single-skill\ndescription: Flat upload\n---\n\nbody') }],
   })
-  assert.equal(flat.name, 'single-skill')
+  assert.equal(flat.skill.name, 'single-skill')
 
   // upload refuses traversal
   await assert.rejects(host.importSkill({
     files: [{ path: '../evil/SKILL.md', data: b64('---\nname: evil\ndescription: x\n---\n') }],
   }), (error) => error.status === 400)
 
-  // upload refuses missing SKILL.md
-  await assert.rejects(host.importSkill({ files: [{ path: 'x/readme.md', data: b64('hi') }] }), (error) => error.status === 400)
+  // arbitrary .md files import as individual skills; names and descriptions are normalized
+  const arbitrary = await host.importSkill({
+    files: [
+      { path: '阿里国际站标题 Skill.md', data: b64('---\nname: 阿里国际站标题\ndescription: 阿里国际站标题技能\n---\n\n# 标题写法\n第一行正文') },
+      { path: 'My Product Skill.md', data: b64('# My Product\nWrite product pages.') },
+      { path: 'seo-helper.md', data: b64('---\nname: seo-helper\ndescription: SEO helper\n---\n\nbody') },
+    ],
+  })
+  assert.equal(arbitrary.skills.length, 3)
+  const hashNamed = arbitrary.skills.find((skill) => /^skill-[0-9a-f]{8}$/.test(skill.name))
+  assert.ok(hashNamed)
+  assert.equal(hashNamed.description, '阿里国际站标题技能')
+  const product = arbitrary.skills.find((skill) => skill.name === 'my-product')
+  assert.ok(product)
+  assert.ok(product.description.length > 0)
+  assert.ok(arbitrary.skills.some((skill) => skill.name === 'seo-helper'))
+
+  // upload refuses content with no markdown at all
+  await assert.rejects(host.importSkill({ files: [{ path: 'x/readme.txt', data: b64('hi') }] }), (error) => error.status === 400)
 
   // list
+  const expectedNames = ['demo-skill', 'other-skill', 'single-skill', ...arbitrary.skills.map((skill) => skill.name)].sort()
   const skills = await host.listSkills()
-  assert.deepEqual(skills.map((skill) => skill.name).sort(), ['demo-skill', 'other-skill', 'single-skill'])
+  assert.deepEqual(skills.map((skill) => skill.name).sort(), expectedNames)
   assert.ok(skills.every((skill) => skill.description.length > 0))
 
   // read
@@ -68,9 +87,33 @@ try {
   const removed = await host.deleteSkill({ name: 'demo-skill' })
   assert.equal(removed.ok, true)
   assert.ok(removed.movedTo.startsWith(host.trashRoot()))
-  assert.deepEqual((await host.listSkills()).map((skill) => skill.name).sort(), ['other-skill', 'single-skill'])
+  assert.deepEqual((await host.listSkills()).map((skill) => skill.name).sort(), expectedNames.filter((name) => name !== 'demo-skill'))
   await assert.rejects(fsp.stat(path.join(tempHome, 'skills', 'demo-skill')), (error) => error.code === 'ENOENT')
   await assert.rejects(host.deleteSkill({ name: 'no-such-skill' }), (error) => error.status === 404)
+
+  // HTTP route returns the multi-skill shape the client expects
+  const call = (method, url, body) => new Promise((resolve, reject) => {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body), 'utf8')])
+    req.method = method
+    req.url = url
+    const res = {
+      headersSent: false,
+      writableEnded: false,
+      writeHead(status) { this.status = status },
+      end(data) {
+        this.writableEnded = true
+        resolve({ status: this.status, body: JSON.parse(String(data)) })
+      },
+    }
+    host.handleRequest(req, res).catch(reject)
+  })
+  const viaHttp = await call('POST', '/api/skillbox/upload', {
+    files: [{ path: 'HTTP 测试 Skill.md', data: b64('---\ndescription: http upload\n---\n\nbody') }],
+  })
+  assert.equal(viaHttp.status, 200)
+  assert.ok(Array.isArray(viaHttp.body.skills))
+  assert.equal(viaHttp.body.skills.length, 1)
+  assert.equal(viaHttp.body.skills[0].name, 'http')
 
   console.log('host tests passed')
 } finally {

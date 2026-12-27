@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Skills",
-    "description": "Manage local SKILL.md skills from the left sidebar: view, create, upload a folder or SKILL.md, and delete.",
+    "description": "Manage local skills from the left sidebar: view, create, upload a folder or any .md files, and delete.",
     "detail": "docs/DETAIL.md"
   }
 }
