@@ -103,6 +103,7 @@ window.__ModuleLoader__.load({
         stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
         'aria-hidden': true,
       },
+        h('circle', { cx: 10, cy: 10, r: 8.4, strokeWidth: 1.3 }),
         h('path', { d: 'M2.4 10c2-3.1 5-4.4 7.9-4.4 2.6 0 4.8 1.4 6.2 3.4l1.9-1.7v5.4L16.5 11c-1.4 2-3.6 3.4-6.2 3.4C7.4 14.4 4.4 13.1 2.4 10Z' }),
         h('circle', { cx: 6.5, cy: 9.2, r: 1, fill: 'currentColor', stroke: 'none' }))
     }
@@ -112,6 +113,7 @@ window.__ModuleLoader__.load({
       const [root, setRoot] = useState('')
       const [loading, setLoading] = useState(true)
       const [busy, setBusy] = useState(false)
+      const [opening, setOpening] = useState(false)
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
       const [expanded, setExpanded] = useState('')
@@ -121,6 +123,7 @@ window.__ModuleLoader__.load({
       const [content, setContent] = useState('')
       const folderRef = useRef(null)
       const fileRef = useRef(null)
+      const openingRef = useRef(false)
 
       const reload = useCallback(async () => {
         setLoading(true)
@@ -221,6 +224,22 @@ window.__ModuleLoader__.load({
 
       const pickFolder = () => { if (folderRef.current) folderRef.current.click() }
       const pickFiles = () => { if (fileRef.current) fileRef.current.click() }
+      const openDir = async () => {
+        if (openingRef.current) return
+        openingRef.current = true
+        setOpening(true)
+        setError('')
+        setNotice('')
+        try {
+          const data = await api('/open-dir', { method: 'POST' })
+          setNotice('已请求在文件管理器中打开：' + ((data && data.path) || root || '技能目录'))
+        } catch (failure) {
+          setError((failure && failure.message) || String(failure))
+        } finally {
+          openingRef.current = false
+          setOpening(false)
+        }
+      }
       const onPicked = (event) => {
         const list = Array.from(event.target.files || [])
         event.target.value = ''
@@ -246,7 +265,7 @@ window.__ModuleLoader__.load({
       const list = loading
         ? h('div', { className: 'sbx-empty' }, '加载中…')
         : skills.length === 0
-          ? h('div', { className: 'sbx-empty' }, '还没有本地 skill。点「新建技能」或「上传 .md 文件」开始吧。')
+          ? h('div', { className: 'sbx-empty' }, '还没有本地 skill。点「新建技能」或「上传 SKILL.md」开始吧。')
           : skills.map((skill) => h('div', { key: skill.id, className: 'sbx-card' },
               h('div', { className: 'sbx-card-head' },
                 h('div', { className: 'sbx-card-title' },
@@ -275,6 +294,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'sbx-btn sbx-primary', disabled: busy, onClick: () => { setCreating(!creating); setError(''); setNotice('') } }, creating ? '收起表单' : '新建技能'),
             h('button', { type: 'button', className: 'sbx-btn', disabled: busy, onClick: pickFolder }, '上传文件夹'),
             h('button', { type: 'button', className: 'sbx-btn', disabled: busy, onClick: pickFiles }, '上传 .md 文件'),
+            h('button', { type: 'button', className: 'sbx-btn', disabled: opening, title: root ? '在文件管理器中打开 ' + root : '在文件管理器中打开技能目录', onClick: openDir }, opening ? '打开中…' : '打开技能目录'),
             h('button', { type: 'button', className: 'sbx-btn', disabled: loading || busy, onClick: reload }, '刷新'),
             h('input', { ref: folderRef, type: 'file', multiple: true, webkitdirectory: '', directory: '', hidden: true, onChange: onPicked }),
             h('input', { ref: fileRef, type: 'file', multiple: true, hidden: true, onChange: onPicked })),

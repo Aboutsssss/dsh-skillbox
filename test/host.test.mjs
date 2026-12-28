@@ -115,6 +115,17 @@ try {
   assert.equal(viaHttp.body.skills.length, 1)
   assert.equal(viaHttp.body.skills[0].name, 'http')
 
+  // open-dir calls the injected opener with the skills root
+  const opened = []
+  const openResult = await host.openSkillsDir(async (dir) => { opened.push(dir) })
+  assert.equal(openResult.ok, true)
+  assert.equal(openResult.path, host.skillsRoot())
+  assert.deepEqual(opened, [host.skillsRoot()])
+  await assert.rejects(
+    host.openSkillsDir(async () => { const error = new Error('missing'); error.code = 'ENOENT'; throw error }),
+    (error) => error.status === 501,
+  )
+
   console.log('host tests passed')
 } finally {
   await fsp.rm(tempHome, { recursive: true, force: true }).catch(() => {})

@@ -1,6 +1,6 @@
 # 技能（dsh-skillbox）
 
-在 DSH 主界面左侧栏管理本机用户级技能目录 `~/.dsh/skills`（运行时的 `DSH_HOME/skills`）。
+在 DSH 设置页面管理本机用户级技能目录 `~/.dsh/skills`（运行时的 `DSH_HOME/skills`）。
 
 ## 功能
 
@@ -12,6 +12,7 @@
   - 技能名称优先取 frontmatter 的合法 kebab-case `name`；否则由文件名推导，推不出时生成 `skill-<8位哈希>`（DSH 只接受 kebab-case 名称）。缺 `description` 时取正文首行或文件名。
   - 同名技能冲突时自动加 `-2`、`-3` 后缀；文件夹形式的同名冲突仍会提示先删除。
 - **删除技能**：把技能目录移到 `~/.dsh/.skillbox-trash/<name>-<时间戳>`，不直接永久删除，可手动恢复。
+- **打开技能目录**：页头「打开技能目录」按钮调用宿主端 `POST /api/skillbox/open-dir`，在系统文件管理器（Windows 资源管理器 / macOS 访达 / Linux xdg-open）中打开 `~/.dsh/skills`，目录不存在时会先创建。
 
 ## 位置
 

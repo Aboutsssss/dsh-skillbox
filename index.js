@@ -7,11 +7,13 @@
  *   POST /api/skillbox/create  { name, description, content }
  *   POST /api/skillbox/upload  { files: [{ path, data: base64 }] }
  *   POST /api/skillbox/delete  { name }
+ *   POST /api/skillbox/open-dir  (opens the skills root in the OS file manager)
  */
 import { promises as fsp } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
+import { spawn } from 'node:child_process'
 
 const ROUTE_PREFIX = '/api/skillbox'
 const MAX_BODY_BYTES = 12 * 1024 * 1024
@@ -232,7 +234,7 @@ function normalizeSkillMarkdown(rawText, name, description) {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
       if (/^(name|description)\s*:/.test(line)) {
-        if (/^[^:]+:\s*[>|][+-]?$/.test(line)) {
+        if (/^[^:]+:\s*[>|][+-]?\s*$/.test(line)) {
           while (index + 1 < lines.length && (/^[ \t]+/.test(lines[index + 1]) || lines[index + 1].trim() === '')) index += 1
         }
         continue
@@ -370,6 +372,39 @@ export async function deleteSkill(input = {}) {
   return { ok: true, name, movedTo: destination }
 }
 
+function spawnOpener(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore' })
+    child.once('error', reject)
+    child.once('spawn', () => {
+      child.unref()
+      resolve()
+    })
+  })
+}
+
+/**
+ * Open the user-level skills root in the OS file manager.
+ * `openFolder` is an optional injectable opener used by tests.
+ */
+export async function openSkillsDir(openFolder) {
+  const root = await ensureRoot()
+  const open = typeof openFolder === 'function'
+    ? openFolder
+    : (dir) => {
+        if (process.platform === 'win32') return spawnOpener('explorer.exe', [dir])
+        if (process.platform === 'darwin') return spawnOpener('open', [dir])
+        return spawnOpener('xdg-open', [dir])
+      }
+  try {
+    await open(root)
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw fail(501, '当前环境没有可用的文件管理器，无法打开技能目录')
+    throw error
+  }
+  return { ok: true, path: root }
+}
+
 async function readJsonBody(req) {
   const chunks = []
   let size = 0
@@ -409,6 +444,7 @@ export async function handleRequest(req, res) {
       if (sub === 'create') return sendJson(res, 200, { skill: await createSkill(body) })
       if (sub === 'upload') return sendJson(res, 200, await importSkill(body))
       if (sub === 'delete') return sendJson(res, 200, await deleteSkill(body))
+      if (sub === 'open-dir') return sendJson(res, 200, await openSkillsDir())
     }
     return sendJson(res, 404, { error: 'Not found' })
   } catch (error) {
